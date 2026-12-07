@@ -38,21 +38,24 @@
   <img src="logo.svg" alt="Kartavya">
   <p>GST office task manager. All office data is kept in Google Drive of <b>etopawan@gmail.com</b>.</p>
   <p id="msg"><span class="spin"></span>Starting Kartavya…</p>
-  <p><button id="connect" disabled>Connect Google Drive &amp; open Kartavya</button></p>
+  <div id="keyBox" style="display:none">
+    <p style="margin-bottom:6px">Enter the <b>Office Key</b> (only once on this computer – ask the Superintendent):</p>
+    <p><input id="key" autocomplete="off" spellcheck="false" placeholder="KTV-XXXXX-XXXXX-XXXXX-XXXXX"
+       style="font:inherit;font-size:16px;padding:10px;width:90%;border:1px solid #c9a9ae;border-radius:8px;text-align:center;letter-spacing:1px"></p>
+    <p><button id="connect">Open Kartavya</button></p>
+  </div>
   <p id="err"></p>
-  <small>Works in Chrome or Edge on any computer. Keep only one Kartavya tab open.</small>
+  <small>Works in Chrome or Edge on any computer – no Gmail sign-in needed. Keep only one Kartavya tab open.<br>
+  <a href="#" id="forget" style="color:#8A2A36">Remove the Office Key from this computer</a></small>
 </div>
 <iframe id="frame" title="Kartavya"></iframe>
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-const VER = "4";
-const CLIENT_ID = "222695625505-2jblc7lor0unpkb3nne0nutscanefuq0.apps.googleusercontent.com";
-const ACCOUNT = "etopawan@gmail.com";
+const VER = "5";
 const $ = (id) => document.getElementById(id);
 const msg = (t, busy) => { $("msg").innerHTML = (busy ? '<span class="spin"></span>' : "") + t; };
 const KEY = "kartavya_session";
 
-let worker, booted = false, tokenClient = null, running = false, refreshTimer = null;
+let worker, booted = false, running = false;
 const pending = new Map();
 let nextId = 1;
 
@@ -106,53 +109,63 @@ function startWorker() {
   worker.postMessage({ type: "boot", cookie: savedCookie() });
 }
 
+const LINK = "https://script.google.com/macros/s/AKfycbx9w9mXAgm5WRI5VdAV9d57t73_g_bPSjIhyg_UEzIVd81tV07nQ3uT1Gs7I2GiUrLr/exec";
+const OKEY = "kartavya_office_key";
+let busy = false;
+
 function readyToConnect() {
-  if (!window.google || !google.accounts) { setTimeout(readyToConnect, 300); return; }
-  tokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: CLIENT_ID,
-    scope: "https://www.googleapis.com/auth/drive.file",
-    login_hint: ACCOUNT,
-    callback: (r) => {
-      if (r.error) { msg("Google sign-in was not completed."); $("err").textContent = r.error_description || r.error; $("connect").disabled = false; return; }
-      msg("Opening office data from Google Drive…", true);
-      worker.postMessage({ type: "token", token: r.access_token, expires_in: r.expires_in });
-      clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => bar("Google sign-in will expire in a few minutes – click Reconnect to stay connected."),
-                                (Number(r.expires_in || 3600) - 300) * 1000);
-    },
-    error_callback: (err) => { msg("Google sign-in window was closed."); $("err").textContent = err.message || err.type; $("connect").disabled = false; },
-  });
-  msg("Ready. Click below and choose " + ACCOUNT + ".");
-  $("connect").disabled = false;
+  const k = localStorage.getItem(OKEY);
+  if (k) { openWithKey(k); return; }
+  msg("");
+  $("keyBox").style.display = "block";
+  $("key").focus();
+}
+
+function openWithKey(k) {
+  busy = true;
+  $("err").textContent = "";
+  $("connect").disabled = true;
+  msg("Opening office data from Google Drive…", true);
+  worker.postMessage({ type: "office", url: LINK, key: k });
+  sessionStorage.setItem("kartavya_try", k);
 }
 
 function connect() {
-  $("err").textContent = "";
-  $("connect").disabled = true;
-  tokenClient.requestAccessToken({ prompt: "" });
+  const k = $("key").value.trim().toUpperCase();
+  if (!k) { $("err").textContent = "Please type the Office Key."; return; }
+  openWithKey(k);
 }
 
 function tokenDone(text) {
+  busy = false;
   if (text) {
-    msg("Not connected."); $("err").textContent = text; $("connect").disabled = false;
-    if (running) bar(text);
+    if (running) { bar(text); return; }
+    msg(""); $("err").textContent = text; $("connect").disabled = false;
+    if (/Office Key is not correct/.test(text)) localStorage.removeItem(OKEY);
+    $("keyBox").style.display = "block";
     return;
   }
+  localStorage.setItem(OKEY, sessionStorage.getItem("kartavya_try") || "");
   bar("");
   if (!running) {
     running = true;
     document.body.classList.add("running");
     $("frame").src = "app/";
-    setInterval(() => worker.postMessage({ type: "tick" }), 5000);
+    setInterval(() => worker.postMessage({ type: "tick" }), 15000);
   }
 }
 
-function needToken() {
-  if (running) bar("Google Drive sign-in has expired – nothing can be saved until you reconnect.");
-}
+function needToken() {}
 
 $("connect").onclick = connect;
-$("reconnect").onclick = () => tokenClient && tokenClient.requestAccessToken({ prompt: "" });
+$("key").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+$("forget").onclick = (e) => {
+  e.preventDefault();
+  if (confirm("Remove the Office Key from this computer? It will be asked again next time.")) {
+    localStorage.removeItem(OKEY); localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); location.reload();
+  }
+};
+$("reconnect").style.display = "none";
 
 (async () => {
   try {

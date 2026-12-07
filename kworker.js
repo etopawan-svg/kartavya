@@ -33,6 +33,10 @@ self.onmessage = async (e) => {
       await ready;
       const msg = mod.set_token(m.token, m.expires_in);
       postMessage({ type: "token_result", msg });
+    } else if (m.type === "office") {
+      await ready;
+      const msg = mod.set_office(m.url, m.key);
+      postMessage({ type: "token_result", msg });
     } else if (m.type === "tick") {
       if (!mod) return;
       mod.tick();
