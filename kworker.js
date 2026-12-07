@@ -1,7 +1,7 @@
 /* Kartavya web: runs the Kartavya app (Python) with Pyodide inside this worker. */
 const VER = self.location.search.slice(3) || "1";
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
-importScripts(PYODIDE + "pyodide.js");
+import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs";
 
 let py = null, mod = null, ready = null;
 const say = (text) => postMessage({ type: "status", text });

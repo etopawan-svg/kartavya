@@ -45,7 +45,7 @@
 <iframe id="frame" title="Kartavya"></iframe>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-const VER = "1";
+const VER = "2";
 const CLIENT_ID = "222695625505-2jblc7lor0unpkb3nne0nutscanefuq0.apps.googleusercontent.com";
 const ACCOUNT = "etopawan@gmail.com";
 const $ = (id) => document.getElementById(id);
@@ -89,7 +89,8 @@ navigator.serviceWorker.addEventListener("message", (e) => {
 });
 
 function startWorker() {
-  worker = new Worker("kworker.js?v=" + VER);
+  worker = new Worker("kworker.js?v=" + VER, { type: "module" });
+  worker.onerror = (e) => { msg("Kartavya could not start."); $("err").textContent = (e.message || "Worker error") + " – please reload the page."; };
   worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === "status") msg(m.text, true);
