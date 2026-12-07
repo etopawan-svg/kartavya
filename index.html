@@ -42,6 +42,9 @@
     <p style="margin-bottom:6px">Enter the <b>Office Key</b> (only once on this computer – ask the Superintendent):</p>
     <p><input id="key" autocomplete="off" spellcheck="false" placeholder="KTV-XXXXX-XXXXX-XXXXX-XXXXX"
        style="font:inherit;font-size:16px;padding:10px;width:90%;border:1px solid #c9a9ae;border-radius:8px;text-align:center;letter-spacing:1px"></p>
+    <p style="margin-bottom:6px">Name of this computer (for example: <i>Inspector Rakesh – Ward 10</i>):</p>
+    <p><input id="pcname" autocomplete="off" maxlength="60" placeholder="Computer name"
+       style="font:inherit;font-size:15px;padding:9px;width:90%;border:1px solid #c9a9ae;border-radius:8px;text-align:center"></p>
     <p><button id="connect">Open Kartavya</button></p>
   </div>
   <p id="err"></p>
@@ -51,7 +54,7 @@
 </div>
 <iframe id="frame" title="Kartavya"></iframe>
 <script>
-const VER = "6";
+const VER = "7";
 const $ = (id) => document.getElementById(id);
 const msg = (t, busy) => { $("msg").innerHTML = (busy ? '<span class="spin"></span>' : "") + t; };
 const KEY = "kartavya_session";
@@ -106,6 +109,7 @@ function startWorker() {
       if (port) port.postMessage({ status: m.status, headers: m.headers, body: m.body }, [m.body.buffer]);
     } else if (m.type === "token_result") tokenDone(m.msg);
     else if (m.type === "need_token") needToken();
+    else if (m.type === "link" && running) linkState(m.code, m.msg);
   };
   worker.postMessage({ type: "boot", cookie: savedCookie() });
 }
@@ -114,32 +118,76 @@ const LINK = "https://script.google.com/macros/s/AKfycbx9w9mXAgm5WRI5VdAV9d57t73
 const OKEY = "kartavya_office_key";
 let busy = false;
 
+function deviceId() {
+  let id = localStorage.getItem("kartavya_device");
+  if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/-/g, ""); localStorage.setItem("kartavya_device", id); }
+  return id;
+}
+
+let retryTimer = null;
+
 function readyToConnect() {
   const k = localStorage.getItem(OKEY);
   if (k) { openWithKey(k); return; }
   msg("");
   $("keyBox").style.display = "block";
+  $("pcname").value = localStorage.getItem("kartavya_device_name") || "";
   $("key").focus();
 }
 
 function openWithKey(k) {
   busy = true;
+  clearTimeout(retryTimer);
   $("err").textContent = "";
   $("connect").disabled = true;
+  $("keyBox").style.display = "none";
   msg("Opening office data from Google Drive…", true);
-  worker.postMessage({ type: "office", url: LINK, key: k });
   sessionStorage.setItem("kartavya_try", k);
+  worker.postMessage({ type: "office", url: LINK, key: k, device: deviceId(),
+                       name: localStorage.getItem("kartavya_device_name") || "Computer", agent: navigator.userAgent });
 }
 
 function connect() {
   const k = $("key").value.trim().toUpperCase();
+  const n = $("pcname").value.trim();
   if (!k) { $("err").textContent = "Please type the Office Key."; return; }
+  if (!n) { $("err").textContent = "Please type a name for this computer."; $("pcname").focus(); return; }
+  localStorage.setItem("kartavya_device_name", n);
   openWithKey(k);
+}
+
+function stopped(text, forgetKey) {
+  if (forgetKey) localStorage.removeItem(OKEY);
+  running = false;
+  document.body.classList.remove("running");
+  $("frame").src = "about:blank";
+  bar("");
+  msg("");
+  $("err").textContent = text;
+  if (forgetKey) { $("keyBox").style.display = "block"; $("connect").disabled = false; }
+}
+
+function linkState(code, text) {
+  if (code === "old") { location.reload(); return; }
+  if (code === "blocked") { stopped(text + " Contact the Superintendent if this is a mistake.", true); return; }
+  if (code === "key") { stopped("The Office Key has been changed. Please enter the new Office Key.", true); return; }
+  if (code === "pending") {
+    const k = sessionStorage.getItem("kartavya_try") || localStorage.getItem(OKEY);
+    if (k) localStorage.setItem(OKEY, k);
+    stopped("");
+    msg("<b>Waiting for approval.</b> This computer (<b>" + (localStorage.getItem("kartavya_device_name") || "Computer")
+        .replace(/[<&]/g, "") + "</b>) is new. The Superintendent must open Kartavya → <b>Computers</b> and click "
+        + "<b>Approve</b>. This page will open Kartavya by itself after that.", true);
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => k && openWithKey(k), 15000);
+  }
 }
 
 function tokenDone(text) {
   busy = false;
   if (text) {
+    const m = /^(PENDING|BLOCKED|OLD):(.*)$/s.exec(text);
+    if (m) { linkState(m[1].toLowerCase(), m[2]); return; }
     if (running) { bar(text); return; }
     msg(""); $("err").textContent = text; $("connect").disabled = false;
     if (/Office Key is not correct/.test(text)) localStorage.removeItem(OKEY);
@@ -152,14 +200,15 @@ function tokenDone(text) {
     running = true;
     document.body.classList.add("running");
     $("frame").src = "app/";
-    setInterval(() => worker.postMessage({ type: "tick" }), 15000);
+    if (!window._ticking) { window._ticking = setInterval(() => worker.postMessage({ type: "tick" }), 15000); }
   }
 }
 
 function needToken() {}
 
 $("connect").onclick = connect;
-$("key").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+$("key").addEventListener("keydown", (e) => { if (e.key === "Enter") $("pcname").focus(); });
+$("pcname").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
 $("forget").onclick = (e) => {
   e.preventDefault();
   if (confirm("Remove the Office Key from this computer? It will be asked again next time.")) {

@@ -35,7 +35,7 @@ self.onmessage = async (e) => {
       postMessage({ type: "token_result", msg });
     } else if (m.type === "office") {
       await ready;
-      const msg = mod.set_office(m.url, m.key);
+      const msg = mod.set_office(m.url, m.key, m.device || "", m.name || "", m.agent || "");
       postMessage({ type: "token_result", msg });
     } else if (m.type === "tick") {
       if (!mod) return;
