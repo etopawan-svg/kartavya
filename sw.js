@@ -4,11 +4,12 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 const SCOPE = new URL("./app/", self.location).href;
-const SHELL = new URL("./web.html", self.location).href;
+const SHELL = new URL("./", self.location).href;
+const SHELLS = [SHELL, SHELL + "index.html", SHELL + "web.html"];
 
 async function shellClient() {
   const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  return all.find((c) => c.url.split("?")[0].split("#")[0] === SHELL);
+  return all.find((c) => SHELLS.includes(c.url.split("?")[0].split("#")[0]));
 }
 
 self.addEventListener("fetch", (event) => {
