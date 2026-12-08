@@ -54,7 +54,7 @@
 </div>
 <iframe id="frame" title="Kartavya"></iframe>
 <script>
-const VER = "7";
+const VER = "8";
 const $ = (id) => document.getElementById(id);
 const msg = (t, busy) => { $("msg").innerHTML = (busy ? '<span class="spin"></span>' : "") + t; };
 const KEY = "kartavya_session";
@@ -200,7 +200,7 @@ function tokenDone(text) {
     running = true;
     document.body.classList.add("running");
     $("frame").src = "app/";
-    if (!window._ticking) { window._ticking = setInterval(() => worker.postMessage({ type: "tick" }), 15000); }
+    if (!window._ticking) { window._ticking = setInterval(() => worker.postMessage({ type: "tick" }), 6000); }
   }
 }
 

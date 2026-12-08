@@ -3,7 +3,38 @@ const VER = self.location.search.slice(3) || "1";
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs";
 
-let py = null, mod = null, ready = null;
+let py = null, mod = null, ready = null, ticking = false;
+
+async function linkFetch(st, extra) {
+  const r = await fetch(st.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(Object.assign({ key: st.key, device: st.device }, extra)) });
+  return await r.json();
+}
+
+/* Runs while Python is idle, so clicks are never held up: renew the Drive pass from the Office Link
+   and check whether another computer saved newer data. Python only works when something changed. */
+async function quickTick() {
+  const st = JSON.parse(mod.state());
+  if (!st.key || !st.direct) { mod.tick(); return; }
+  if (st.token_left < 90) {
+    const j = await linkFetch(st, { op: "token" });
+    if (j.token) mod.set_link_token(j.token);
+    else if (j.code) postMessage({ type: "link", code: j.code, msg: j.error });
+    return;
+  }
+  if (st.db_id && st.token) {
+    try {
+      const r = await fetch("https://www.googleapis.com/drive/v3/files/" + st.db_id + "?fields=version,trashed",
+                            { headers: { Authorization: "Bearer " + st.token } });
+      if (r.status === 401) { mod.set_link_token(""); return; }
+      if (r.ok) {
+        const j = await r.json();
+        if (String(j.version) !== String(st.version) || !st.online) mod.tick_reload();
+      }
+    } catch (e) { /* offline: try again next time */ }
+  }
+  mod.tick_bg();
+}
 const say = (text) => postMessage({ type: "status", text });
 
 async function boot(savedCookie) {
@@ -38,8 +69,9 @@ self.onmessage = async (e) => {
       const msg = mod.set_office(m.url, m.key, m.device || "", m.name || "", m.agent || "");
       postMessage({ type: "token_result", msg });
     } else if (m.type === "tick") {
-      if (!mod) return;
-      mod.tick();
+      if (!mod || ticking) return;
+      ticking = true;
+      try { await quickTick(); } finally { ticking = false; }
     } else if (m.type === "req") {
       await ready;
       const res = mod.handle(m.method, m.url, JSON.stringify(m.headers || {}), m.body || null);
